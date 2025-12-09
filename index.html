@@ -1,0 +1,258 @@
+<!--
+Blossom Tree - single-file GitHub demo
+Author: ChatGPT
+How to use:
+  1. Save this file as index.html
+  2. Open it in a modern browser (double-click or drag into browser window)
+  3. To make it a GitHub project: create a new repo, add this file, git add/commit/push.
+
+Short description:
+  A canvas animation that grows a recursive tree over time and places blossoms
+  on branch tips. Lightweight, single HTML file containing CSS and JS.
+-->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Blossom Tree — First GitHub Project</title>
+  <style>
+    :root{--bg:#0b1020;--trunk:#4b2e1f;--leaf:#6fbf73;--blossom:#ffc0d1}
+    html,body{height:100%;margin:0;font-family:system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial}
+    body{background:linear-gradient(180deg,var(--bg) 0%, #0f1630 60%, #071021 100%);display:flex;align-items:center;justify-content:center;overflow:hidden;color:#fff}
+    .wrap{width:100%;height:100%;display:flex;flex-direction:column}
+    header{position:absolute;top:12px;left:12px;z-index:20}
+    header h1{font-size:14px;margin:0 0 6px 0;color:rgba(255,255,255,0.9)}
+    header p{margin:0;font-size:12px;color:rgba(255,255,255,0.6)}
+    canvas{display:block;width:100%;height:100%;}
+    .controls{position:absolute;right:12px;top:12px;background:rgba(255,255,255,0.04);backdrop-filter:blur(6px);padding:8px;border-radius:10px;font-size:12px;color:#fff}
+    .controls label{display:block;margin-bottom:6px}
+    .controls input[type=range]{width:160px}
+    footer{position:absolute;left:12px;bottom:12px;font-size:12px;color:rgba(255,255,255,0.5)}
+    /* make it look a little nicer on small screens */
+    @media (max-width:600px){header h1{font-size:13px}.controls{right:8px;top:8px;padding:6px}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Blossom Tree — Single-file demo</h1>
+      <p>Click/tap to start a new tree. Use sliders to tweak shape.</p>
+    </header>
+
+    <div class="controls">
+      <label>Branching angle <input id="angle" type="range" min="10" max="60" value="24"></label>
+      <label>Growth speed <input id="speed" type="range" min="0.2" max="3" step="0.1" value="1"></label>
+      <label>Blossom density <input id="density" type="range" min="0" max="2" step="0.1" value="1"></label>
+    </div>
+
+    <canvas id="c"></canvas>
+
+    <footer>Made for your first GitHub project 🌸 — open <code>index.html</code></footer>
+  </div>
+
+  <script>
+    // Blossom tree animation
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+
+    let W, H, DPR;
+    function resize(){
+      DPR = window.devicePixelRatio || 1;
+      W = canvas.width = Math.floor(innerWidth * DPR);
+      H = canvas.height = Math.floor(innerHeight * DPR);
+      canvas.style.width = innerWidth + 'px';
+      canvas.style.height = innerHeight + 'px';
+      ctx.setTransform(DPR,0,0,DPR,0,0);
+    }
+    addEventListener('resize', resize, {passive:true});
+    resize();
+
+    // utilities
+    const rand = (a,b) => a + Math.random()*(b-a);
+    const lerp = (a,b,t) => a + (b-a)*t;
+
+    // Branch class — grows over time and can spawn children
+    class Branch{
+      constructor(x,y,len,angle,thickness,depth){
+        this.x = x; this.y = y; this.len = len; this.angle = angle; this.thickness = thickness;
+        this.depth = depth || 0;
+        this.progress = 0; // 0..1 growth
+        this.children = [];
+        this.finished = false;
+      }
+      update(dt, params){
+        if(this.progress < 1){
+          this.progress += dt * params.speed * (1 - this.depth*0.08);
+          if(this.progress >= 1){
+            this.progress = 1;
+            this.finished = true;
+          }
+        }
+      }
+      draw(ctx, params){
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(this.x,this.y);
+        const endX = this.x + Math.cos(this.angle) * this.len * this.progress;
+        const endY = this.y + Math.sin(this.angle) * this.len * this.progress;
+        ctx.lineWidth = Math.max(1, this.thickness * (1 - this.depth*0.12));
+        // gradient for trunk
+        const g = ctx.createLinearGradient(this.x,this.y,endX,endY);
+        g.addColorStop(0, '#7b4a34');
+        g.addColorStop(1, '#3b2216');
+        ctx.strokeStyle = g;
+        ctx.lineTo(endX,endY);
+        ctx.stroke();
+        ctx.restore();
+        return {x:endX,y:endY};
+      }
+    }
+
+    // Blossom particle
+    class Blossom{
+      constructor(x,y){
+        this.x = x; this.y = y;
+        this.r = rand(2.5,5.5);
+        this.life = rand(2.5,4.5);
+        this.age = 0;
+        this.vx = rand(-10,10);
+        this.vy = rand(-10,-30);
+        this.rotation = rand(0,Math.PI*2);
+      }
+      update(dt){
+        this.age += dt;
+        this.x += this.vx * dt;
+        this.y += (this.vy + 20*this.age) * dt; // slight fall
+        this.rotation += dt * 0.6;
+      }
+      draw(ctx){
+        const t = this.age/this.life;
+        if(t>1) return;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0,1 - t);
+        ctx.translate(this.x,this.y);
+        ctx.rotate(this.rotation);
+        // simple petal as rotated ellipse (approx)
+        ctx.beginPath();
+        ctx.ellipse(0,0,this.r, this.r*0.6, 0, 0, Math.PI*2);
+        ctx.fillStyle = 'rgba(255,192,209,0.95)';
+        ctx.fill();
+        ctx.restore();
+      }
+      isDead(){ return this.age > this.life; }
+    }
+
+    // Tree manager
+    class Tree{
+      constructor(){
+        this.branches = [];
+        this.blossoms = [];
+        this.params = {angle:24 * Math.PI/180, speed:1, density:1};
+        this.maxDepth = 9;
+      }
+      seed(){
+        this.branches.length = 0; this.blossoms.length = 0;
+        const trunk = new Branch(W/ (2*DPR), H/(1.08*DPR), rand(60,120), -Math.PI/2, rand(10,18), 0);
+        this.branches.push(trunk);
+      }
+      update(dt){
+        // update params from UI
+        const angleDeg = +document.getElementById('angle').value;
+        const speedVal = +document.getElementById('speed').value;
+        const dens = +document.getElementById('density').value;
+        this.params.angle = angleDeg * Math.PI/180;
+        this.params.speed = speedVal * 0.6;
+        this.params.density = dens;
+
+        // grow branches
+        for(let i=0;i<this.branches.length;i++){
+          const b = this.branches[i];
+          b.update(dt,this.params);
+          if(b.finished && b.children.length===0 && b.depth < this.maxDepth){
+            // spawn children probabilistically
+            const spawn = Math.random() < Math.max(0.4, 0.9 - b.depth*0.1);
+            if(spawn){
+              const end = b.draw(ctx,this.params); // get end point
+              const childCount = Math.random() < 0.3 ? 3 : 2; // sometimes 3 branches
+              for(let c=0;c<childCount;c++){
+                const sign = (c - (childCount-1)/2);
+                const variability = rand(-0.14,0.14);
+                const newAngle = b.angle + sign * this.params.angle + variability;
+                const newLen = b.len * rand(0.62,0.82);
+                const newTh = b.thickness * rand(0.6,0.85);
+                const nb = new Branch(end.x,end.y,newLen,newAngle,newTh,b.depth+1);
+                b.children.push(nb);
+                this.branches.push(nb);
+              }
+            } else {
+              // make blossom at tip
+              const end = b.draw(ctx,this.params);
+              const bloomCount = Math.floor(rand(1, 4) * this.params.density);
+              for(let i=0;i<bloomCount;i++){
+                const bx = end.x + rand(-8,8);
+                const by = end.y + rand(-8,8);
+                this.blossoms.push(new Blossom(bx, by));
+              }
+            }
+          }
+        }
+
+        // update blossoms
+        for(const bl of this.blossoms) bl.update(dt);
+        this.blossoms = this.blossoms.filter(b => !b.isDead());
+      }
+      draw(ctx){
+        // backdrop leaves subtle overlay
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for(const b of this.branches){
+          b.draw(ctx,this.params);
+        }
+        ctx.restore();
+
+        // draw blossoms
+        for(const bl of this.blossoms) bl.draw(ctx);
+      }
+    }
+
+    const tree = new Tree();
+    tree.seed();
+
+    let last = performance.now();
+    function frame(now){
+      const dt = Math.min(0.06, (now - last)/1000);
+      last = now;
+
+      // clear with slight vignette
+      ctx.clearRect(0,0,innerWidth,innerHeight);
+      // soft ground
+      const grad = ctx.createLinearGradient(0,H,0,H*0.6);
+      grad.addColorStop(0,'rgba(6,10,18,0.7)');
+      grad.addColorStop(1,'rgba(6,10,18,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0,0,innerWidth,innerHeight);
+
+      tree.update(dt);
+      tree.draw(ctx);
+
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+
+    // interactions
+    addEventListener('click', ()=> tree.seed());
+    addEventListener('touchstart', ()=> tree.seed());
+
+    // initial UI hook — make sure canvas size is correct after DPR change
+    (function initUI(){
+      const angle = document.getElementById('angle');
+      const speed = document.getElementById('speed');
+      const density = document.getElementById('density');
+      const inputs = [angle,speed,density];
+      inputs.forEach(i=> i.addEventListener('input', ()=>{}));
+    })();
+  </script>
+</body>
+</html>
